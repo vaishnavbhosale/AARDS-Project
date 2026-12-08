@@ -1,11 +1,11 @@
 package com.aards.subject;
 
-import com.aards.common.SecurityUtil;
 import com.aards.common.dto.ApiResponse;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -29,10 +29,8 @@ public class SubjectController {
     }
 
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<SubjectResponse>> create(@Valid @RequestBody SubjectRequest request) {
-        if (!SecurityUtil.hasRole("ADMIN")) {
-            throw new org.springframework.security.access.AccessDeniedException("Only admin can create subjects");
-        }
         log.info("Create subject request: {}", request.getCode());
         return ResponseEntity.ok(ApiResponse.success("Subject created", subjectService.create(request)));
     }

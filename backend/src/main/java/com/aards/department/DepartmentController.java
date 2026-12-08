@@ -1,11 +1,11 @@
 package com.aards.department;
 
-import com.aards.common.SecurityUtil;
 import com.aards.common.dto.ApiResponse;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,10 +29,8 @@ public class DepartmentController {
     }
 
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<DepartmentResponse>> create(@Valid @RequestBody DepartmentRequest request) {
-        if (!SecurityUtil.hasRole("ADMIN")) {
-            throw new org.springframework.security.access.AccessDeniedException("Only admin can create departments");
-        }
         log.info("Create department request: {}", request.getCode());
         return ResponseEntity.ok(ApiResponse.success("Department created", departmentService.create(request)));
     }
