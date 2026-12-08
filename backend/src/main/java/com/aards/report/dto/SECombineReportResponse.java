@@ -31,6 +31,7 @@ public class SECombineReportResponse {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class Header {
+        private Long reportId;
         private String collegeName;
         private String departmentName;
         private String sessionName;
@@ -132,5 +133,6 @@ public class SECombineReportResponse {
         private int rank;
         private String name;
         private Double sgpa;
+        private Double totalMarks;
     }
 }

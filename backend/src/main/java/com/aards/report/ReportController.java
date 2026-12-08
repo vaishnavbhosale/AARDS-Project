@@ -13,9 +13,14 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 // PDF downloads for faculty and above. Bytes go straight to the browser.
 @RestController
@@ -26,9 +31,12 @@ public class ReportController {
     private static final Logger log = LoggerFactory.getLogger(ReportController.class);
 
     private final ReportService reportService;
+    private final com.aards.analytics.SECombineReportService seCombineReportService;
 
-    public ReportController(ReportService reportService) {
+    public ReportController(ReportService reportService,
+                            com.aards.analytics.SECombineReportService seCombineReportService) {
         this.reportService = reportService;
+        this.seCombineReportService = seCombineReportService;
     }
 
     @GetMapping("/department")
@@ -106,6 +114,42 @@ public class ReportController {
         log.info("Report generated: type={}, filters={}", "se-combine", filter);
         return pdfResponse(pdf,
                 "SE-Combine-Report-" + sessionId + "-" + effectiveDeptId + ".pdf");
+    }
+
+    @PutMapping("/se-combine/{reportId}/absentees")
+    @PreAuthorize("hasAnyRole('FACULTY','HOD','PRINCIPAL','ADMIN')")
+    public ResponseEntity<com.aards.common.dto.ApiResponse<com.aards.report.SeCombineAbsentOverrideResponse>> saveSeCombineAbsentees(
+            @PathVariable Long reportId,
+            @RequestBody List<String> prns) {
+        // HOD can only update overrides for their own department context.
+        User user = SecurityUtil.getCurrentUser();
+        if (user.getRole() == Role.HOD) {
+            com.aards.report.SeCombineReportContext ctx = seCombineReportService.getReportContext(reportId);
+            if (ctx.getDepartmentId() == null || !ctx.getDepartmentId().equals(user.getDepartmentId())) {
+                throw new org.springframework.security.access.AccessDeniedException("Out of scope department");
+            }
+        }
+        com.aards.report.SeCombineAbsentOverrideResponse response =
+                seCombineReportService.saveAbsentOverrides(reportId, prns == null ? List.of() : prns);
+        log.info("SE combine absentees updated: reportId={}, count={}", reportId, response.getCount());
+        return ResponseEntity.ok(com.aards.common.dto.ApiResponse.success("Absentees updated", response));
+    }
+
+    @GetMapping("/se-combine/absentees")
+    public ResponseEntity<com.aards.common.dto.ApiResponse<com.aards.report.SeCombineAbsentOverrideResponse>> getSeCombineAbsentees(
+            @RequestParam Long sessionId,
+            @RequestParam Long departmentId,
+            @RequestParam Integer year,
+            @RequestParam Integer semester) {
+        Long effectiveDeptId = hodScopedDepartmentId(departmentId);
+        AnalyticsFilterRequest filter = AnalyticsFilterRequest.builder()
+                .academicSessionId(sessionId)
+                .departmentId(effectiveDeptId)
+                .year(year)
+                .semester(semester)
+                .build();
+        return ResponseEntity.ok(com.aards.common.dto.ApiResponse.success("Absentees fetched",
+                seCombineReportService.getAbsentOverrides(filter)));
     }
 
     // HODs always get their own department, whatever the query param says.

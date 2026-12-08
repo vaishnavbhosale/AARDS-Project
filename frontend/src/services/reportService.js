@@ -16,6 +16,25 @@ const reportService = {
     });
     return res.data;
   },
+
+  async fetchSECombineReconciliation({ sessionId, departmentId, year, semester }) {
+    const res = await api.get('/analytics/se-combine/reconciliation', {
+      params: { sessionId, departmentId, year, semester },
+    });
+    return res.data.data;
+  },
+
+  async fetchSECombineAbsentees({ sessionId, departmentId, year, semester }) {
+    const res = await api.get('/reports/se-combine/absentees', {
+      params: { sessionId, departmentId, year, semester },
+    });
+    return res.data.data;
+  },
+
+  async saveSECombineAbsentees(reportId, prns) {
+    const res = await api.put(/reports/se-combine//absentees, prns);
+    return res.data.data;
+  },
 };
 
 export default reportService;

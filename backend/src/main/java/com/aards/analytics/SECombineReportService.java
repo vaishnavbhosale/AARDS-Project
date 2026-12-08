@@ -2,6 +2,8 @@ package com.aards.analytics;
 
 import com.aards.analytics.dto.AnalyticsFilterRequest;
 import com.aards.analytics.dto.SECombineReconciliationRow;
+import com.aards.report.SeCombineAbsentOverride;
+import com.aards.report.SeCombineAbsentOverrideResponse;
 import com.aards.department.DepartmentRepository;
 import com.aards.report.dto.SECombineReportResponse;
 import com.aards.result.Result;
@@ -18,6 +20,11 @@ import com.aards.subject.SubjectRepository;
 import com.aards.yearresult.YearResult;
 import com.aards.yearresult.YearResultRepository;
 import com.aards.yearresult.YearResultStatus;
+import com.aards.report.SeCombineAbsentOverride;
+import com.aards.report.SeCombineAbsentOverrideRepository;
+import com.aards.report.SeCombineAbsentOverrideResponse;
+import com.aards.report.SeCombineReportContext;
+import com.aards.report.SeCombineReportContextRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -48,6 +55,8 @@ public class SECombineReportService {
     private final DepartmentRepository departmentRepository;
     private final AcademicSessionRepository sessionRepository;
     private final YearResultRepository yearResultRepository;
+    private final SeCombineAbsentOverrideRepository absentOverrideRepository;
+    private final SeCombineReportContextRepository reportContextRepository;
 
     public SECombineReportService(SemesterResultRepository semesterResultRepository,
                                    ResultRepository resultRepository,
@@ -56,7 +65,9 @@ public class SECombineReportService {
                                    SubjectFacultyRepository subjectFacultyRepository,
                                    DepartmentRepository departmentRepository,
                                    AcademicSessionRepository sessionRepository,
-                                   YearResultRepository yearResultRepository) {
+                                   YearResultRepository yearResultRepository,
+                                   SeCombineAbsentOverrideRepository absentOverrideRepository,
+                                   SeCombineReportContextRepository reportContextRepository) {
         this.semesterResultRepository = semesterResultRepository;
         this.resultRepository = resultRepository;
         this.studentRepository = studentRepository;
@@ -65,15 +76,17 @@ public class SECombineReportService {
         this.departmentRepository = departmentRepository;
         this.sessionRepository = sessionRepository;
         this.yearResultRepository = yearResultRepository;
+        this.absentOverrideRepository = absentOverrideRepository;
+        this.reportContextRepository = reportContextRepository;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public SECombineReportResponse generateSECombineReport(AnalyticsFilterRequest filter) {
         log.info("SE Combine Report generated: session={}, dept={}, year={}",
                 filter.getAcademicSessionId(), filter.getDepartmentId(), filter.getYear());
 
         CombineInputs inputs = loadCombineInputs(filter);
-        List<StudentSummary> summaries = inputs.summaries();
+        List<StudentSummary> summaries = applyAbsentOverrides(filter, inputs.summaries());
         List<Result> allResults = inputs.allResults();
         int semA = inputs.semA();
         int semB = inputs.semB();
@@ -195,6 +208,7 @@ public class SECombineReportService {
     // Returns data; printing happens in tests, never in production code.
     @Transactional(readOnly = true)
     public List<SECombineReconciliationRow> reconcileSECombine(AnalyticsFilterRequest filter) {
+        // Raw classification view (no manual absent override) for debugging.
         return loadCombineInputs(filter).summaries().stream()
                 .map(s -> SECombineReconciliationRow.builder()
                         .prn(s.student.getPrn())
@@ -207,6 +221,112 @@ public class SECombineReportService {
                 .sorted(Comparator.comparing(SECombineReconciliationRow::getPrn,
                         Comparator.nullsLast(String::compareTo)))
                 .toList();
+    }
+
+    @Transactional
+    public SeCombineAbsentOverrideResponse saveAbsentOverrides(Long reportId, List<String> prns) {
+        SeCombineReportContext context = reportContextRepository.findById(reportId)
+                .orElseThrow(() -> new RuntimeException("SE combine report context not found: " + reportId));
+        List<String> cleaned = prns == null ? List.of() : prns.stream()
+                .filter(p -> p != null && !p.trim().isEmpty())
+                .map(String::trim)
+                .distinct()
+                .toList();
+        absentOverrideRepository.deleteByReportContextId(reportId);
+        for (String prn : cleaned) {
+            absentOverrideRepository.save(SeCombineAbsentOverride.builder()
+                    .reportContextId(reportId)
+                    .prn(prn)
+                    .build());
+        }
+        log.info("SE combine absent overrides saved: reportId={}, count={}", reportId, cleaned.size());
+        return SeCombineAbsentOverrideResponse.builder()
+                .sessionId(context.getAcademicSessionId())
+                .departmentId(context.getDepartmentId())
+                .year(context.getYear())
+                .semester(context.getSemester())
+                .prns(cleaned)
+                .count(cleaned.size())
+                .build();
+    }
+
+    @Transactional(readOnly = true)
+    public SeCombineReportContext getReportContext(Long reportId) {
+        return reportContextRepository.findById(reportId)
+                .orElseThrow(() -> new RuntimeException("SE combine report context not found: " + reportId));
+    }
+
+    @Transactional
+    public SeCombineReportContext getOrCreateReportContext(AnalyticsFilterRequest filter) {
+        return reportContextRepository
+                .findByAcademicSessionIdAndDepartmentIdAndYearAndSemester(
+                        filter.getAcademicSessionId(), filter.getDepartmentId(),
+                        filter.getYear(), filter.getSemester())
+                .orElseGet(() -> reportContextRepository.save(SeCombineReportContext.builder()
+                        .academicSessionId(filter.getAcademicSessionId())
+                        .departmentId(filter.getDepartmentId())
+                        .year(filter.getYear())
+                        .semester(filter.getSemester())
+                        .build()));
+    }
+
+    @Transactional
+    public SeCombineAbsentOverrideResponse getAbsentOverrides(AnalyticsFilterRequest filter) {
+        SeCombineReportContext context = getOrCreateReportContext(filter);
+        List<String> prns = absentOverrideRepository.findByReportContextId(context.getId()).stream()
+                .map(SeCombineAbsentOverride::getPrn)
+                .filter(p -> p != null && !p.isBlank())
+                .sorted()
+                .toList();
+        return SeCombineAbsentOverrideResponse.builder()
+                .sessionId(context.getAcademicSessionId())
+                .departmentId(context.getDepartmentId())
+                .year(context.getYear())
+                .semester(context.getSemester())
+                .prns(prns)
+                .count(prns.size())
+                .build();
+    }
+
+    // Manual absent override: faculty-marked PRNs are moved from ATKT to ABSENT.
+    // Only students currently classified as ATKT are changed (never ALL_CLEAR/FAIL).
+    private List<StudentSummary> applyAbsentOverrides(AnalyticsFilterRequest filter,
+                                                      List<StudentSummary> summaries) {
+        if (absentOverrideRepository == null || reportContextRepository == null
+                || filter.getAcademicSessionId() == null) {
+            return summaries;
+        }
+        SeCombineReportContext context = reportContextRepository
+                .findByAcademicSessionIdAndDepartmentIdAndYearAndSemester(
+                        filter.getAcademicSessionId(), filter.getDepartmentId(),
+                        filter.getYear(), filter.getSemester())
+                .orElse(null);
+        if (context == null) {
+            return summaries;
+        }
+        Set<String> overridePrns = absentOverrideRepository.findByReportContextId(context.getId())
+                .stream()
+                .map(o -> o.getPrn() == null ? "" : o.getPrn().trim())
+                .filter(p -> !p.isEmpty())
+                .collect(Collectors.toSet());
+        if (overridePrns.isEmpty()) {
+            return summaries;
+        }
+        List<StudentSummary> adjusted = new ArrayList<>(summaries.size());
+        for (StudentSummary s : summaries) {
+            if (s.finalStatus == YearResultStatus.ATKT && s.student != null
+                    && overridePrns.contains(s.student.getPrn())) {
+                adjusted.add(new StudentSummary(s.student, s.avgSgpa, s.backlogCount,
+                        s.passedSubjectCount, s.creditsEarned, s.totalMarks,
+                        YearResultStatus.ABSENT, s.fallbackUsed, s.officialStatus, s.officialRaw));
+            } else {
+                adjusted.add(s);
+            }
+        }
+        log.debug("Applied SE combine absent overrides: reportId={}, marked={}, totalAbsent={}",
+                context.getId(), overridePrns.size(),
+                adjusted.stream().filter(s -> s.finalStatus == YearResultStatus.ABSENT).count());
+        return adjusted;
     }
 
     // Steps a-c of the report: semester SGPA maps, year results, credit

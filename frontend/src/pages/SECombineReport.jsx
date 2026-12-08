@@ -41,6 +41,12 @@ export default function SECombineReport() {
   const [error, setError] = useState('');
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
+  const [absentOpen, setAbsentOpen] = useState(false);
+  const [absentRows, setAbsentRows] = useState([]);
+  const [absentLoading, setAbsentLoading] = useState(false);
+  const [absentSaving, setAbsentSaving] = useState(false);
+  const [absentError, setAbsentError] = useState('');
+  const [absentMarked, setAbsentMarked] = useState({});
 
   async function loadReport(params) {
     if (!params.sessionId || !params.departmentId) return;
@@ -213,9 +219,14 @@ export default function SECombineReport() {
             />
           </div>
           <div className="flex gap-2 mt-3 justify-between flex-wrap">
-            <Button onClick={handleRefresh} loading={loading}>
-              Refresh
-            </Button>
+            <div className="flex gap-2">
+              <Button onClick={handleRefresh} loading={loading}>
+                Refresh
+              </Button>
+              <Button variant="secondary" onClick={openAbsentees} disabled={!report?.header?.reportId || loading}>
+                Manage Absentees
+              </Button>
+            </div>
             <Button
               variant="secondary"
               onClick={handleDownload}
@@ -246,6 +257,49 @@ export default function SECombineReport() {
 
       {error && <Alert type="error">{error}</Alert>}
       {downloadError && <Alert type="error">{downloadError}</Alert>}
+
+      {absentOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-lg shadow-lg w-full max-w-2xl max-h-[80vh] overflow-hidden">
+            <div className="p-4 border-b flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">Manage Absentees</h3>
+                <p className="text-xs text-slate-500">Mark ATKT students who were actually absent. This updates totals and PDF.</p>
+              </div>
+              <button className="text-slate-500 text-sm" onClick={() => setAbsentOpen(false)}>Close</button>
+            </div>
+            <div className="p-4 overflow-auto max-h-[55vh]">
+              {absentError && <Alert type="error">{absentError}</Alert>}
+              {absentLoading ? (
+                <p className="text-sm text-slate-500">Loading ATKT students...</p>
+              ) : absentRows.length === 0 ? (
+                <p className="text-sm text-slate-500">No ATKT students found for this report.</p>
+              ) : (
+                <Table headers={['Absent', 'PRN', 'Official Result', 'Classification']}>
+                  {absentRows.map((r) => (
+                    <tr key={r.prn} className="border-b last:border-0">
+                      <td className="py-2 pr-4">
+                        <input
+                          type="checkbox"
+                          checked={!!absentMarked[r.prn]}
+                          onChange={(e) => setAbsentMarked((m) => ({ ...m, [r.prn]: e.target.checked }))}
+                        />
+                      </td>
+                      <td className="py-2 pr-4">{r.prn}</td>
+                      <td className="py-2 pr-4">{r.rawOfficialResult || r.normalizedOfficialResult || '-'}</td>
+                      <td className="py-2 pr-4">{r.finalClassification}</td>
+                    </tr>
+                  ))}
+                </Table>
+              )}
+            </div>
+            <div className="p-4 border-t flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setAbsentOpen(false)} disabled={absentSaving}>Cancel</Button>
+              <Button onClick={saveAbsentees} loading={absentSaving} disabled={absentLoading || absentSaving}>Save</Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <>

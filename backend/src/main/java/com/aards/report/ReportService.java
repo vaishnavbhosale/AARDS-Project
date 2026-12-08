@@ -23,6 +23,7 @@ import com.lowagie.text.Font;
 import com.lowagie.text.PageSize;
 import com.lowagie.text.Paragraph;
 import com.lowagie.text.pdf.PdfPCell;
+import com.lowagie.text.Rectangle;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 import org.slf4j.Logger;
@@ -249,7 +250,7 @@ public class ReportService {
                 styleCell(left);
                 left.addElement(new Paragraph("Result Distribution",
                         new Font(Font.HELVETICA, 12, Font.BOLD)));
-                left.addElement(combineDistTable(report.getDistribution()));
+                left.addElement(combineDivisionTable(report.getDistribution()));
                 PdfPCell right = new PdfPCell();
                 styleCell(right);
                 right.addElement(new Paragraph("Backlog Distribution",
@@ -301,19 +302,27 @@ public class ReportService {
         return out.toByteArray();
     }
 
-    // Distribution rows: label + count + %.
-    private PdfPTable combineDistTable(SECombineReportResponse.Distribution d) {
+    // Divisionwise result table: Sem/Year | Result Status | Count.
+    private PdfPTable combineDivisionTable(SECombineReportResponse.Distribution d) {
         PdfPTable table = new PdfPTable(3);
         table.setWidthPercentage(100);
-        for (String h : List.of("Class", "Count", "%")) {
+        table.setWidths(new float[]{20f, 55f, 25f});
+        for (String h : List.of("Sem/Year", "Result Status", "Count")) {
             table.addCell(smallHeader(h));
         }
-        addDistRow(table, "Distinction", d.getDistinction());
-        addDistRow(table, "First Class", d.getFirstClass());
-        addDistRow(table, "Higher Second", d.getHigherSecond());
-        addDistRow(table, "Second Class", d.getSecondClass());
-        addDistRow(table, "Pass Class", d.getPassClass());
+        addDivisionRow(table, "", "Distincts", d.getDistinction());
+        addDivisionRow(table, "", "First Class", d.getFirstClass());
+        addDivisionRow(table, "", "Higher Second Class", d.getHigherSecond());
+        addDivisionRow(table, "", "Second Class", d.getSecondClass());
+        addDivisionRow(table, "", "Pass Class", d.getPassClass());
         return table;
+    }
+
+    private void addDivisionRow(PdfPTable table, String semYear, String label,
+                                SECombineReportResponse.CountPct row) {
+        table.addCell(smallBody(semYear));
+        table.addCell(smallBody(label));
+        table.addCell(smallBody(String.valueOf(row == null ? 0 : row.getCount())));
     }
 
     private void addDistRow(PdfPTable table, String label, SECombineReportResponse.CountPct row) {
@@ -322,18 +331,19 @@ public class ReportService {
         table.addCell(smallBody(row.getPercentage() + "%"));
     }
 
-    // Backlog rows: label + count.
+    // Failed summary table: Result Status | Count.
     private PdfPTable combineBacklogTable(SECombineReportResponse.Backlog b) {
         PdfPTable table = new PdfPTable(2);
         table.setWidthPercentage(100);
-        table.addCell(smallHeader("Failed In"));
+        table.setWidths(new float[]{70f, 30f});
+        table.addCell(smallHeader("Result Status"));
         table.addCell(smallHeader("Count"));
         String[][] rows = {
-                {"1 Subject", String.valueOf(b.getFailedInOne())},
-                {"2 Subjects", String.valueOf(b.getFailedInTwo())},
-                {"3 Subjects", String.valueOf(b.getFailedInThree())},
-                {"4 Subjects", String.valueOf(b.getFailedInFour())},
-                {"5+ Subjects", String.valueOf(b.getFailedInFiveOrMore())},
+                {"Failed in One Subject", String.valueOf(b.getFailedInOne())},
+                {"Failed in Two Subject", String.valueOf(b.getFailedInTwo())},
+                {"Failed in Three Subject", String.valueOf(b.getFailedInThree())},
+                {"Failed in Four Subject", String.valueOf(b.getFailedInFour())},
+                {"Failed in Five Subject", String.valueOf(b.getFailedInFiveOrMore())},
         };
         for (String[] row : rows) {
             table.addCell(smallBody(row[0]));
@@ -342,23 +352,26 @@ public class ReportService {
         return table;
     }
 
-    // Overall rows: label + value.
+    // Overall result: Overall Result | Count | %.
     private PdfPTable combineOverallTable(SECombineReportResponse.Overall o) {
-        PdfPTable table = new PdfPTable(2);
+        PdfPTable table = new PdfPTable(3);
         table.setWidthPercentage(100);
-        table.addCell(smallHeader("Metric"));
-        table.addCell(smallHeader("Value"));
+        table.setWidths(new float[]{50f, 20f, 30f});
+        for (String h : List.of("Overall Result", "Count", "%")) {
+            table.addCell(smallHeader(h));
+        }
         String[][] rows = {
-                {"Total Appeared", String.valueOf(o.getTotalAppeared())},
-                {"All Clear", o.getAllClear() + " (" + o.getAllClearPct() + "%)"},
-                {"Quality (>= 6.75)", o.getQuality() + " (" + o.getQualityPct() + "%)"},
-                {"With ATKT", o.getWithAtkt() + " (" + o.getWithAtktPct() + "%)"},
-                {"Fail", o.getFail() + " (" + o.getFailPct() + "%)"},
-                {"Absent", String.valueOf(o.getAbsent())},
+                {"Total Appeared", String.valueOf(o.getTotalAppeared()), "100%"},
+                {"All Clear", String.valueOf(o.getAllClear()), o.getAllClearPct() + "%"},
+                {"D+ (>= 2.75 SGPA / 70%)", String.valueOf(o.getQuality()), o.getQualityPct() + "%"},
+                {"ATKT", String.valueOf(o.getWithAtkt()), o.getWithAtktPct() + "%"},
+                {"Fail", String.valueOf(o.getFail()), o.getFailPct() + "%"},
+                {"Absent", String.valueOf(o.getAbsent()), "-"},
         };
         for (String[] row : rows) {
             table.addCell(smallBody(row[0]));
             table.addCell(smallBody(row[1]));
+            table.addCell(smallBody(row[2]));
         }
         return table;
     }
@@ -403,6 +416,33 @@ public class ReportService {
         p.setAlignment(Element.ALIGN_CENTER);
         p.setSpacingAfter(2);
         document.add(p);
+    }
+
+    // Centered 10pt bold line.
+    private void smallCenterBold(Document document, String text) throws DocumentException {
+        Paragraph p = new Paragraph(text, new Font(Font.HELVETICA, 10, Font.BOLD));
+        p.setAlignment(Element.ALIGN_CENTER);
+        p.setSpacingAfter(2);
+        document.add(p);
+    }
+
+    private void addSignatureFooter(Document document) throws DocumentException {
+        PdfPTable sign = new PdfPTable(3);
+        sign.setWidthPercentage(100);
+        sign.setSpacingBefore(30);
+        sign.setWidths(new float[]{33f, 34f, 33f});
+        String[] names = {
+                "Dr. TraUG, Dhole / Dept. Exam Coordinator",
+                "Dr. D. D. Kulkarni / Head of the Department",
+                "Dr. R.H. Patil / Principal"
+        };
+        for (String name : names) {
+            PdfPCell cell = smallBody(name);
+            cell.setHorizontalAlignment(Element.ALIGN_CENTER);
+            cell.setBorder(Rectangle.NO_BORDER);
+            sign.addCell(cell);
+        }
+        document.add(sign);
     }
 
     // Plain 10pt paragraph.
