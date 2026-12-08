@@ -96,3 +96,6 @@ Thumbs.db
 backend/target/
 frontend/dist/
 frontend/node_modules/
+
+# Backend test upload artifacts
+backend/test-uploads/
